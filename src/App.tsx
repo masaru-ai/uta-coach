@@ -53,7 +53,10 @@ export function App() {
       setRefContour(extractContour(buf))
       setRefName(file.name)
     } catch (err) {
-      setError('音源の読み込みに失敗しました: ' + (err as Error).message)
+      setError(
+        'この音源は読み込めませんでした。別の形式（mp3 / m4a / wav）や別の動画で試してみてください。詳細: ' +
+          (err as Error).message
+      )
     } finally {
       setStatus('idle')
     }
@@ -119,10 +122,10 @@ export function App() {
 
       <section className="card">
         <h2>1. 本家音源をえらぶ</h2>
-        <p className="hint">お手本にしたい音源ファイル（mp3 / m4a / wav など）を選びます。</p>
+        <p className="hint">お手本にしたい音源を選びます。音楽ファイル（mp3 / m4a / wav）のほか、写真フォルダの動画（mov / mp4）もOKです。</p>
         <label className="file-btn">
-          音源ファイルを選ぶ
-          <input type="file" accept="audio/*" onChange={onPickReference} hidden />
+          ファイル／写真フォルダから選ぶ
+          <input type="file" accept="audio/*,video/*" onChange={onPickReference} hidden />
         </label>
         {refName && <span className="ref-name">✓ {refName}</span>}
       </section>

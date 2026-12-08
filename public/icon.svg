@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <clipPath id="ball">
+      <circle cx="256" cy="256" r="236"/>
+    </clipPath>
+    <radialGradient id="redShade" cx="40%" cy="35%" r="75%">
+      <stop offset="0%" stop-color="#ff4d4d"/>
+      <stop offset="60%" stop-color="#ee1515"/>
+      <stop offset="100%" stop-color="#b70d0d"/>
+    </radialGradient>
+    <radialGradient id="whiteShade" cx="40%" cy="70%" r="75%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dcdfe6"/>
+    </radialGradient>
+  </defs>
+
+  <g clip-path="url(#ball)">
+    <!-- 上半分：赤 -->
+    <rect x="0" y="0" width="512" height="256" fill="url(#redShade)"/>
+    <!-- 下半分：白 -->
+    <rect x="0" y="256" width="512" height="256" fill="url(#whiteShade)"/>
+    <!-- 中央の黒帯 -->
+    <rect x="0" y="228" width="512" height="56" fill="#1a1a1a"/>
+  </g>
+
+  <!-- 外周の黒ふち -->
+  <circle cx="256" cy="256" r="236" fill="none" stroke="#1a1a1a" stroke-width="20"/>
+
+  <!-- 中央ボタン -->
+  <circle cx="256" cy="256" r="84" fill="#1a1a1a"/>
+  <circle cx="256" cy="256" r="64" fill="#ffffff"/>
+  <circle cx="256" cy="256" r="40" fill="#f0f0f0" stroke="#c8ccd4" stroke-width="4"/>
+  <!-- ボタンのハイライト -->
+  <circle cx="240" cy="240" r="14" fill="#ffffff"/>
+</svg>

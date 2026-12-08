@@ -5,6 +5,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: true,
-    port: 5174,
+    port: 5175,
+    strictPort: true,
+    // cloudflared などのトンネル経由でスマホから開けるように許可
+    allowedHosts: ['.trycloudflare.com'],
   },
 })
