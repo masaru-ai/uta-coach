@@ -1,0 +1,252 @@
+:root {
+  --bg: #0a0b16;
+  --card: #15172b;
+  --card-2: #1b1e38;
+  --text: #e8e9f3;
+  --muted: #8a8fb5;
+  --accent: #ff5b9e;
+  --accent-2: #4da3ff;
+  --ok: #46d19e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Yu Gothic',
+    'Meiryo', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px 16px 48px;
+}
+
+.hero {
+  text-align: center;
+  padding: 24px 0 8px;
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: 32px;
+  letter-spacing: 0.02em;
+}
+
+.tagline {
+  color: var(--muted);
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid #23264a;
+  border-radius: 16px;
+  padding: 18px;
+  margin-top: 16px;
+}
+
+.card h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+
+.card h3 {
+  margin: 18px 0 6px;
+  font-size: 14px;
+  color: var(--accent);
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+
+.file-btn,
+.btn {
+  display: inline-block;
+  cursor: pointer;
+  border: none;
+  border-radius: 999px;
+  padding: 12px 22px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.file-btn {
+  background: var(--card-2);
+  border: 1px solid #2f335e;
+}
+
+.ref-name {
+  display: inline-block;
+  margin-left: 12px;
+  color: var(--ok);
+  font-size: 13px;
+}
+
+.rec-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.rec-start {
+  background: linear-gradient(135deg, #ff5b9e, #ff8a5b);
+}
+
+.rec-stop {
+  background: #2f335e;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.rec-dot {
+  color: var(--accent);
+  font-weight: 600;
+  animation: blink 1s steps(2, start) infinite;
+}
+
+@keyframes blink {
+  to {
+    opacity: 0.3;
+  }
+}
+
+.analyzing {
+  color: var(--muted);
+}
+
+.player {
+  display: block;
+  width: 100%;
+  margin-top: 14px;
+}
+
+.error {
+  background: #3a1620;
+  border: 1px solid #5e2130;
+  color: #ff9db8;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-top: 16px;
+  font-size: 14px;
+}
+
+.chart-wrap {
+  position: relative;
+}
+
+.pitch-canvas {
+  width: 100%;
+  height: 300px;
+  border-radius: 12px;
+  display: block;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.legend .dot {
+  display: inline-block;
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.legend .dot.ref {
+  background: var(--accent-2);
+}
+
+.legend .dot.user {
+  background: var(--accent);
+  margin-left: 10px;
+}
+
+.summary {
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.metrics {
+  display: flex;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.metric {
+  flex: 1;
+  background: var(--card-2);
+  border-radius: 12px;
+  padding: 14px 8px;
+  text-align: center;
+}
+
+.metric-value {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.metric-label {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.card ul {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.7;
+  font-size: 14px;
+}
+
+.drills li {
+  margin-bottom: 6px;
+}
+
+.history {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.history li {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid #23264a;
+  font-size: 13px;
+}
+
+.h-date {
+  color: var(--muted);
+}
+
+.h-score {
+  font-weight: 600;
+}
+
+.foot {
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 28px;
+}
