@@ -5,6 +5,7 @@ export interface PitchPoint {
   hz: number | null
   midi: number | null
   clarity: number
+  rms: number // そのフレームの音量（0〜1 目安）。抑揚/表現力の採点に使う
 }
 
 export interface Contour {
@@ -25,15 +26,52 @@ export function extractContour(audio: AudioBuffer): Contour {
     const frame = data.subarray(start, start + FRAME_SIZE)
     const { hz, clarity } = detectPitch(frame as Float32Array, sr)
     const t = (start + FRAME_SIZE / 2) / sr
+    let sumSq = 0
+    for (let i = 0; i < frame.length; i++) sumSq += frame[i] * frame[i]
+    const rms = Math.sqrt(sumSq / frame.length)
     points.push({
       t,
       hz,
       midi: hz ? hzToMidi(hz) : null,
       clarity,
+      rms,
     })
   }
 
   return { points, duration: audio.duration }
+}
+
+// 音程解析用にモノラル＆低サンプルレートへ落とす。
+// 歌声は〜1100Hz程度なので 16kHz(ナイキスト8kHz)あれば十分。
+// 44.1kHz のまま解析すると計算量が約8倍になり「解析中」が長くなるため、ここで軽くする。
+const ANALYZE_SR = 16000
+
+export async function resampleMono(audio: AudioBuffer, targetSr = ANALYZE_SR): Promise<AudioBuffer> {
+  // すでに十分軽い & モノラルならそのまま
+  if (audio.sampleRate <= targetSr && audio.numberOfChannels === 1) return audio
+  try {
+    const length = Math.max(1, Math.ceil(audio.duration * targetSr))
+    const OfflineCtx =
+      (window as any).OfflineAudioContext || (window as any).webkitOfflineAudioContext
+    const offline = new OfflineCtx(1, length, targetSr) // 出力1ch＝自動でモノラルにダウンミックス
+    const src = offline.createBufferSource()
+    src.buffer = audio
+    src.connect(offline.destination)
+    src.start()
+    return await offline.startRendering()
+  } catch {
+    // 一部ブラウザで任意サンプルレートが使えない場合は元のまま解析（遅いが動く）
+    return audio
+  }
+}
+
+// デコード済み AudioBuffer → 解析用に軽量化 → 音程コントゥア。
+// UIをブロックしないよう、重い処理の前後で描画に制御を返す。
+export async function toContour(audio: AudioBuffer): Promise<Contour> {
+  const light = await resampleMono(audio)
+  // 次の描画フレームまで待ってから計算（"解析中…"表示を確実に出す）
+  await new Promise((r) => requestAnimationFrame(() => r(null)))
+  return extractContour(light)
 }
 
 // 音声ファイル(Blob/File)をデコードして AudioBuffer にする
@@ -58,7 +96,12 @@ export async function decodeToBuffer(
 }
 
 // 動画/未対応コンテナを再生しながら音声サンプルを集めて AudioBuffer にする。
-// ※ 音程を保つため等倍再生するので、取り込みには曲の長さぶんの時間がかかる。
+// 高速化: 等倍だと曲の長さぶん待つので、CAPTURE_SPEED 倍速で再生して取り込む。
+// 速くするとピッチが上がるが、preservesPitch=false にして上がり方を一定にし、
+// 取り込んだ波形の「見かけのサンプルレート」を 1/SPEED にすることで、
+// 本来の音程・長さに正しく戻す（= 速く取り込んでも解析結果は等倍と同じ）。
+const CAPTURE_SPEED = 3
+
 async function captureViaMediaElement(
   blob: Blob,
   onProgress?: (p: number) => void
@@ -79,7 +122,13 @@ async function captureViaMediaElement(
     const duration = isFinite(el.duration) ? el.duration : 0
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
     await ctx.resume().catch(() => {})
-    const sampleRate = ctx.sampleRate
+
+    // 倍速再生でもピッチを「素直に」上げる（タイムストレッチさせない）
+    el.preservesPitch = false
+    ;(el as any).mozPreservesPitch = false
+    ;(el as any).webkitPreservesPitch = false
+    el.playbackRate = CAPTURE_SPEED
+
     const source = ctx.createMediaElementSource(el)
     const proc = ctx.createScriptProcessor(4096, 1, 1)
     // スピーカーには出さない（音量0のゲイン経由で destination に繋ぐとノードが動く）
@@ -89,6 +138,7 @@ async function captureViaMediaElement(
     const chunks: Float32Array[] = []
     proc.onaudioprocess = (e) => {
       chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)))
+      // currentTime はメディア内の時刻（倍速でも実時間の SPEED 倍速く進む）
       if (onProgress && duration > 0) onProgress(Math.min(1, el.currentTime / duration))
     }
 
@@ -114,7 +164,10 @@ async function captureViaMediaElement(
       await ctx.close()
       throw new Error('音声トラックが見つかりませんでした')
     }
-    const out = ctx.createBuffer(1, total, sampleRate)
+    // SPEED倍速で取り込んだのでピッチは SPEED倍・長さは 1/SPEED。
+    // サンプルレートを 1/SPEED として扱うと、音程も長さも本来の値に戻る。
+    const effectiveSr = Math.round(ctx.sampleRate / CAPTURE_SPEED)
+    const out = ctx.createBuffer(1, total, effectiveSr)
     const data = out.getChannelData(0)
     let off = 0
     for (const c of chunks) {

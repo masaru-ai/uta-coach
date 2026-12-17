@@ -257,3 +257,388 @@ body {
   font-size: 12px;
   margin-top: 28px;
 }
+
+/* --- 採点モード切り替え --- */
+.mode-toggle {
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid #23264a;
+  border-radius: 999px;
+}
+
+.mode-btn {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 18px;
+  border-radius: 999px;
+}
+
+.mode-btn.active {
+  background: linear-gradient(135deg, #ff5b9e, #ff8a5b);
+  color: #fff;
+}
+
+.mode-note {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 10px auto 0;
+  max-width: 460px;
+  line-height: 1.5;
+}
+
+/* --- 採点結果 --- */
+.score-total {
+  text-align: center;
+  margin: 8px 0 18px;
+}
+
+.score-num {
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1;
+  background: linear-gradient(135deg, #ff5b9e, #ff8a5b);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.score-unit {
+  font-size: 20px;
+  color: var(--muted);
+  margin-left: 6px;
+}
+
+.score-items {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.score-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+
+.score-item-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.score-item-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.score-bar {
+  height: 8px;
+  background: var(--card-2);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.score-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4da3ff, #ff5b9e);
+  transition: width 0.4s ease;
+}
+
+.score-item-detail {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.h-points {
+  color: var(--accent);
+  margin-right: 10px;
+}
+
+/* --- 曲ライブラリ & 検索 --- */
+.search-row {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0 8px;
+}
+
+.search-input {
+  flex: 1;
+  background: var(--card-2);
+  border: 1px solid #2f335e;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 14px;
+  padding: 10px 16px;
+}
+
+.search-input::placeholder {
+  color: var(--muted);
+}
+
+.search-clear {
+  border: none;
+  background: var(--card-2);
+  color: var(--muted);
+  border-radius: 999px;
+  width: 40px;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.song-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.song {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.song-pick {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background: var(--card-2);
+  border: 1px solid #23264a;
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.song.active .song-pick {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.song-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.song-dur {
+  color: var(--muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.song-del {
+  border: 1px solid #23264a;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 12px;
+  width: 42px;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.song-del:hover {
+  color: #ff9db8;
+  border-color: #5e2130;
+}
+
+/* --- カラオケ --- */
+.karaoke-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  gap: 10px;
+}
+
+.karaoke-title {
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.karaoke-exit {
+  flex-shrink: 0;
+  background: transparent;
+  border: 1px solid #2f335e;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.karaoke-stage {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.karaoke-canvas {
+  width: 100%;
+  height: 260px;
+  display: block;
+}
+
+.karaoke-count {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 96px;
+  font-weight: 800;
+  color: #fff;
+  background: rgba(13, 14, 31, 0.55);
+  text-shadow: 0 4px 24px rgba(255, 91, 158, 0.6);
+}
+
+.karaoke-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px;
+  color: var(--text);
+  background: rgba(13, 14, 31, 0.45);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.karaoke-overlay.error-text {
+  color: #ff9db8;
+}
+
+.karaoke-controls {
+  margin-top: 14px;
+}
+
+.karaoke-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.lg-bar {
+  display: inline-block;
+  width: 18px;
+  height: 8px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.lg-bar.upcoming {
+  background: #4da3ff;
+}
+
+.lg-bar.active {
+  background: #ffd24d;
+}
+
+.lg-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.lg-dot.close {
+  background: #46d19e;
+}
+
+.lg-dot.off {
+  background: #ff8a5b;
+}
+
+/* --- AI 講評 & 設定 --- */
+.ai-badge {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #ff5b9e, #ff8a5b);
+  border-radius: 999px;
+  padding: 2px 10px;
+  vertical-align: middle;
+}
+
+.ai-fallback {
+  background: var(--card-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.settings-toggle {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.settings-body {
+  margin-top: 12px;
+}
+
+.key-row {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
+
+.key-input {
+  flex: 1;
+  min-width: 180px;
+  background: var(--card-2);
+  border: 1px solid #2f335e;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 14px;
+  padding: 10px 12px;
+}
+
+.key-save {
+  background: linear-gradient(135deg, #ff5b9e, #ff8a5b);
+  padding: 10px 18px;
+}
+
+.key-clear {
+  background: #2f335e;
+  padding: 10px 18px;
+}
+
+.result a {
+  color: var(--accent-2);
+}
+
+.settings-body a {
+  color: var(--accent-2);
+}
