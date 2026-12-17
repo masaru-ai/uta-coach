@@ -37,13 +37,94 @@ export function extractContour(audio: AudioBuffer): Contour {
 }
 
 // 音声ファイル(Blob/File)をデコードして AudioBuffer にする
-export async function decodeToBuffer(blob: Blob): Promise<AudioBuffer> {
-  const arrayBuf = await blob.arrayBuffer()
-  const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+export async function decodeToBuffer(
+  blob: Blob,
+  onProgress?: (p: number) => void
+): Promise<AudioBuffer> {
+  // 高速パス: decodeAudioData（mp3 / m4a / wav や一部の mp4 はこれで一発）
   try {
-    return await ctx.decodeAudioData(arrayBuf)
+    const arrayBuf = await blob.arrayBuffer()
+    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+    try {
+      return await ctx.decodeAudioData(arrayBuf)
+    } finally {
+      ctx.close()
+    }
+  } catch {
+    // フォールバック: 画面録画やスマホ録画などの動画(mov/mp4)は decodeAudioData が
+    // 失敗しやすい。<video>で実際に再生し、音声トラックを取り込んで AudioBuffer を作る。
+    return captureViaMediaElement(blob, onProgress)
+  }
+}
+
+// 動画/未対応コンテナを再生しながら音声サンプルを集めて AudioBuffer にする。
+// ※ 音程を保つため等倍再生するので、取り込みには曲の長さぶんの時間がかかる。
+async function captureViaMediaElement(
+  blob: Blob,
+  onProgress?: (p: number) => void
+): Promise<AudioBuffer> {
+  const url = URL.createObjectURL(blob)
+  const el = document.createElement('video')
+  el.src = url
+  el.preload = 'auto'
+  ;(el as any).playsInline = true
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      el.onloadedmetadata = () => resolve()
+      el.onerror = () =>
+        reject(new Error('このファイルは再生できませんでした（未対応の形式かもしれません）'))
+    })
+
+    const duration = isFinite(el.duration) ? el.duration : 0
+    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+    await ctx.resume().catch(() => {})
+    const sampleRate = ctx.sampleRate
+    const source = ctx.createMediaElementSource(el)
+    const proc = ctx.createScriptProcessor(4096, 1, 1)
+    // スピーカーには出さない（音量0のゲイン経由で destination に繋ぐとノードが動く）
+    const silent = ctx.createGain()
+    silent.gain.value = 0
+
+    const chunks: Float32Array[] = []
+    proc.onaudioprocess = (e) => {
+      chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)))
+      if (onProgress && duration > 0) onProgress(Math.min(1, el.currentTime / duration))
+    }
+
+    source.connect(proc)
+    proc.connect(silent)
+    silent.connect(ctx.destination)
+
+    await new Promise<void>((resolve, reject) => {
+      el.onended = () => resolve()
+      el.onerror = () => reject(new Error('再生中にエラーが発生しました'))
+      el.play().catch((err) =>
+        reject(new Error('音声の取り込みを開始できませんでした: ' + (err as Error).message))
+      )
+    })
+
+    source.disconnect()
+    proc.disconnect()
+    silent.disconnect()
+    proc.onaudioprocess = null
+
+    const total = chunks.reduce((s, c) => s + c.length, 0)
+    if (total === 0) {
+      await ctx.close()
+      throw new Error('音声トラックが見つかりませんでした')
+    }
+    const out = ctx.createBuffer(1, total, sampleRate)
+    const data = out.getChannelData(0)
+    let off = 0
+    for (const c of chunks) {
+      data.set(c, off)
+      off += c.length
+    }
+    await ctx.close()
+    return out
   } finally {
-    ctx.close()
+    URL.revokeObjectURL(url)
   }
 }
 

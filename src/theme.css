@@ -94,6 +94,13 @@ body {
   font-size: 13px;
 }
 
+.ref-progress {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--accent-2);
+  font-weight: 600;
+}
+
 .rec-controls {
   display: flex;
   align-items: center;

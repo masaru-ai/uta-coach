@@ -25,6 +25,7 @@ export function App() {
   const [comparison, setComparison] = useState<Comparison | null>(null)
   const [advice, setAdvice] = useState<Advice | null>(null)
   const [error, setError] = useState<string>('')
+  const [refProgress, setRefProgress] = useState<number | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
 
   const recorderRef = useRef<Recorder | null>(null)
@@ -48,8 +49,9 @@ export function App() {
     if (!file) return
     setError('')
     setStatus('analyzing')
+    setRefProgress(null)
     try {
-      const buf = await decodeToBuffer(file)
+      const buf = await decodeToBuffer(file, (p) => setRefProgress(p))
       setRefContour(extractContour(buf))
       setRefName(file.name)
     } catch (err) {
@@ -59,6 +61,9 @@ export function App() {
       )
     } finally {
       setStatus('idle')
+      setRefProgress(null)
+      // 同じファイルを選び直せるように入力をリセット
+      e.target.value = ''
     }
   }
 
@@ -127,7 +132,13 @@ export function App() {
           ファイル／写真フォルダから選ぶ
           <input type="file" accept="audio/*,video/*" onChange={onPickReference} hidden />
         </label>
-        {refName && <span className="ref-name">✓ {refName}</span>}
+        {refName && refProgress == null && <span className="ref-name">✓ {refName}</span>}
+        {refProgress != null && (
+          <div className="ref-progress">
+            🎬 動画から音声を取り込み中… {Math.round(refProgress * 100)}%
+            <span className="hint"> （音程を保つため等倍で再生します。曲の長さぶんお待ちください）</span>
+          </div>
+        )}
       </section>
 
       <section className="card">
