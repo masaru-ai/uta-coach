@@ -340,3 +340,97 @@ body {
 .tech-time:hover {
   border-color: var(--accent);
 }
+
+/* --- 曲ライブラリ & 検索 --- */
+.search-row {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0 8px;
+}
+
+.search-input {
+  flex: 1;
+  background: var(--card-2);
+  border: 1px solid #2f335e;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 14px;
+  padding: 10px 16px;
+}
+
+.search-input::placeholder {
+  color: var(--muted);
+}
+
+.search-clear {
+  border: none;
+  background: var(--card-2);
+  color: var(--muted);
+  border-radius: 999px;
+  width: 40px;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.song-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.song {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.song-pick {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background: var(--card-2);
+  border: 1px solid #23264a;
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.song.active .song-pick {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.song-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.song-dur {
+  color: var(--muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.song-del {
+  border: 1px solid #23264a;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 12px;
+  width: 42px;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.song-del:hover {
+  color: #ff9db8;
+  border-color: #5e2130;
+}

@@ -7,6 +7,8 @@ import type { Advice } from './advice'
 import { PitchChart } from './components/PitchChart'
 import { detectTechniques, TECH_INFO } from './techniques'
 import type { TechniqueType } from './techniques'
+import { addSong, listSongs, getSong, deleteSong } from './library'
+import type { SongMeta } from './library'
 
 interface HistoryItem {
   id: string
@@ -32,6 +34,10 @@ export function App() {
   const [analyzeProgress, setAnalyzeProgress] = useState<number | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [refTime, setRefTime] = useState<number>(0)
+  const [songs, setSongs] = useState<SongMeta[]>([])
+  const [currentId, setCurrentId] = useState<string>('')
+  const [query, setQuery] = useState('')
+  const [refBusy, setRefBusy] = useState(false) // 本家の読み込み・解析中
 
   const recorderRef = useRef<Recorder | null>(null)
   const refAudioRef = useRef<HTMLAudioElement | null>(null)
@@ -46,18 +52,67 @@ export function App() {
     } catch {
       /* ignore */
     }
+    refreshSongs()
   }, [])
+
+  async function refreshSongs() {
+    try {
+      setSongs(await listSongs())
+    } catch {
+      /* ignore */
+    }
+  }
 
   function saveHistory(items: HistoryItem[]) {
     setHistory(items)
     localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 50)))
   }
 
+  function loadRefFromBlob(name: string, blob: Blob, contour: Contour, id: string) {
+    setRefContour(contour)
+    setRefName(name)
+    setCurrentId(id)
+    if (refAudioUrl) URL.revokeObjectURL(refAudioUrl)
+    setRefAudioUrl(URL.createObjectURL(blob))
+    setRefTime(0)
+    // 別の曲に切り替えたら前の歌唱結果はリセット
+    setUserContour(null)
+    setComparison(null)
+    setAdvice(null)
+  }
+
+  // 保存済みの曲を選ぶ
+  async function selectSong(id: string) {
+    setError('')
+    try {
+      const s = await getSong(id)
+      if (!s) {
+        setError('曲が見つかりませんでした。')
+        return
+      }
+      loadRefFromBlob(s.name, s.blob, s.contour, s.id)
+    } catch (err) {
+      setError('曲の読み込みに失敗しました: ' + (err as Error).message)
+    }
+  }
+
+  async function removeSong(id: string) {
+    await deleteSong(id)
+    if (currentId === id) {
+      setRefContour(null)
+      setRefName('')
+      setCurrentId('')
+      if (refAudioUrl) URL.revokeObjectURL(refAudioUrl)
+      setRefAudioUrl('')
+    }
+    refreshSongs()
+  }
+
   async function onPickReference(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
     setError('')
-    setStatus('analyzing')
+    setRefBusy(true)
     setRefProgress(null)
     setAnalyzeProgress(null)
     try {
@@ -65,19 +120,17 @@ export function App() {
       setRefProgress(null)
       setAnalyzeProgress(0)
       const contour = await toContour(buf, (p) => setAnalyzeProgress(p))
-      setRefContour(contour)
-      setRefName(file.name)
-      // 本家を聴けるように（テクニックの位置確認用）
-      if (refAudioUrl) URL.revokeObjectURL(refAudioUrl)
-      setRefAudioUrl(URL.createObjectURL(file))
-      setRefTime(0)
+      // ライブラリに保存（端末内にずっと保存）
+      const meta = await addSong(file.name, file, contour, buf.duration)
+      await refreshSongs()
+      loadRefFromBlob(file.name, file, contour, meta.id)
     } catch (err) {
       setError(
         'この音源は読み込めませんでした。別の形式（mp3 / m4a / wav）や別の動画で試してみてください。詳細: ' +
           (err as Error).message
       )
     } finally {
-      setStatus('idle')
+      setRefBusy(false)
       setRefProgress(null)
       setAnalyzeProgress(null)
       e.target.value = ''
@@ -144,6 +197,10 @@ export function App() {
     el.play().catch(() => {})
   }
 
+  // 検索で曲を絞り込み（曲名の部分一致、大文字小文字を無視）
+  const q = query.trim().toLowerCase()
+  const filteredSongs = q ? songs.filter((s) => s.name.toLowerCase().includes(q)) : songs
+
   // テクニックを種類ごとにまとめる
   const grouped = useMemo(() => {
     const g: Record<TechniqueType, typeof marks> = {
@@ -166,25 +223,59 @@ export function App() {
 
       <section className="card">
         <h2>1. 本家音源をえらぶ</h2>
-        <p className="hint">お手本にしたい音源を選びます。音楽ファイル（mp3 / m4a / wav）のほか、写真フォルダの動画（mov / mp4）もOKです。</p>
+        <p className="hint">
+          お手本の音源を追加すると、この端末内にずっと保存され、下の一覧からいつでも選べます（外部には送信しません）。
+          mp3 / m4a / wav のほか、写真フォルダの動画（mov / mp4）もOK。
+        </p>
         <label className="file-btn">
-          ファイル／写真フォルダから選ぶ
+          ＋ 曲を追加
           <input type="file" accept="audio/*,video/*" onChange={onPickReference} hidden />
         </label>
-        {refName && refProgress == null && analyzeProgress == null && (
-          <span className="ref-name">✓ {refName}</span>
-        )}
-        {refProgress != null && (
+        {currentId && refName && !refBusy && <span className="ref-name">✓ {refName}</span>}
+
+        {refBusy && refProgress != null && (
           <div className="ref-progress">
             📥 音源を読み込み中… {Math.round(refProgress * 100)}%
             <div className="pbar"><div className="pbar-fill" style={{ width: `${Math.round(refProgress * 100)}%` }} /></div>
           </div>
         )}
-        {analyzeProgress != null && status === 'analyzing' && refContour == null && (
+        {refBusy && analyzeProgress != null && refProgress == null && (
           <div className="ref-progress">
             🎵 曲を分析中… {Math.round(analyzeProgress * 100)}%
             <div className="pbar"><div className="pbar-fill" style={{ width: `${Math.round(analyzeProgress * 100)}%` }} /></div>
           </div>
+        )}
+
+        {songs.length > 0 && (
+          <>
+            <div className="search-row">
+              <input
+                type="search"
+                className="search-input"
+                placeholder="🔍 保存した曲を検索"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {query && (
+                <button className="search-clear" onClick={() => setQuery('')} title="クリア">×</button>
+              )}
+            </div>
+            {filteredSongs.length > 0 ? (
+              <ul className="song-list">
+                {filteredSongs.map((s) => (
+                  <li key={s.id} className={'song' + (currentId === s.id ? ' active' : '')}>
+                    <button className="song-pick" onClick={() => selectSong(s.id)}>
+                      <span className="song-name">🎵 {s.name}</span>
+                      <span className="song-dur">{fmtTime(s.duration)}</span>
+                    </button>
+                    <button className="song-del" title="削除" onClick={() => removeSong(s.id)}>×</button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="hint">「{query}」に一致する曲はありません。</p>
+            )}
+          </>
         )}
       </section>
 
