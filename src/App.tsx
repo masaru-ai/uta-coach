@@ -229,8 +229,12 @@ export function App() {
         </p>
         <label className="file-btn">
           ＋ 曲を追加
-          <input type="file" accept="audio/*,video/*" onChange={onPickReference} hidden />
+          {/* iOS Safari で「ファイル」アプリ内の曲が選べるよう accept は付けない（絞ると選択肢が消えることがある） */}
+          <input type="file" onChange={onPickReference} hidden />
         </label>
+        <p className="hint">
+          ⚠️ Apple Music / Spotify アプリ内の曲は保護されていて選べません。「ファイル」アプリ内の音源（mp3 / m4a / wav）や「写真」の動画を選んでください。
+        </p>
         {currentId && refName && !refBusy && <span className="ref-name">✓ {refName}</span>}
 
         {refBusy && refProgress != null && (
