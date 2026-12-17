@@ -134,6 +134,36 @@ export async function decodeToBuffer(
   }
 }
 
+// duration が Infinity/0 のメディア（画面録画など）で、終端シークして長さを確定させる
+function resolveDuration(el: HTMLMediaElement): Promise<number> {
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (d: number) => {
+      if (done) return
+      done = true
+      el.removeEventListener('timeupdate', onEv)
+      el.removeEventListener('durationchange', onEv)
+      try {
+        el.currentTime = 0
+      } catch {
+        /* ignore */
+      }
+      resolve(isFinite(d) && d > 0 ? d : 0)
+    }
+    const onEv = () => {
+      if (isFinite(el.duration) && el.duration > 0) finish(el.duration)
+    }
+    el.addEventListener('timeupdate', onEv)
+    el.addEventListener('durationchange', onEv)
+    try {
+      el.currentTime = 1e7 // 大きな値へシーク→ brower が実長を計算する
+    } catch {
+      /* ignore */
+    }
+    setTimeout(() => finish(el.duration), 3000) // 保険
+  })
+}
+
 // 動画/未対応コンテナを再生しながら音声サンプルを集めて AudioBuffer にする。
 // ※ 音程を保つため等倍再生するので、取り込みには曲の長さぶんの時間がかかる。
 async function captureViaMediaElement(
@@ -153,7 +183,13 @@ async function captureViaMediaElement(
         reject(new Error('このファイルは再生できませんでした（未対応の形式かもしれません）'))
     })
 
-    const duration = isFinite(el.duration) ? el.duration : 0
+    // 画面録画(.mov)などは duration が Infinity のことがある。そのままだと進捗％が出ない。
+    // いったん終端へシークして長さを確定させ、先頭に戻す。
+    let duration = isFinite(el.duration) ? el.duration : 0
+    if (!(duration > 0)) {
+      duration = await resolveDuration(el)
+    }
+
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
     await ctx.resume().catch(() => {})
     const sampleRate = ctx.sampleRate

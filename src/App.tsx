@@ -249,6 +249,9 @@ export function App() {
             <div className="pbar"><div className="pbar-fill" style={{ width: `${Math.round(analyzeProgress * 100)}%` }} /></div>
           </div>
         )}
+        {refBusy && refProgress == null && analyzeProgress == null && (
+          <div className="ref-progress">⏳ 取り込みを準備中…（動画は長さを確認しています）</div>
+        )}
 
         {songs.length > 0 && (
           <>
