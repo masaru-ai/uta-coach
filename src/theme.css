@@ -485,6 +485,62 @@ body {
   cursor: pointer;
 }
 
+.kt-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.kt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kt-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  width: 48px;
+  flex-shrink: 0;
+}
+
+.kt-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid #2f335e;
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.kt-btn:hover {
+  border-color: var(--accent);
+}
+
+.kt-val {
+  min-width: 56px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.kt-reset {
+  border: none;
+  background: transparent;
+  color: var(--accent-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kt-slider {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
 .karaoke-stage {
   position: relative;
   border-radius: 12px;
@@ -530,6 +586,12 @@ body {
 
 .karaoke-controls {
   margin-top: 14px;
+}
+
+.rec-alt {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #23264a;
 }
 
 .karaoke-legend {

@@ -22,10 +22,16 @@ const KEY_STORAGE = 'uta-coach-api-key'
 
 export function getApiKey(): string {
   try {
-    return localStorage.getItem(KEY_STORAGE) || ''
+    const stored = localStorage.getItem(KEY_STORAGE)
+    if (stored) return stored
   } catch {
-    return ''
+    /* ignore */
   }
+  // ローカル開発用のフォールバック: uta-coach/.env.local に
+  //   VITE_ANTHROPIC_API_KEY=sk-ant-... と書いておくと、画面入力なしで使える。
+  // ※ .env.local は gitignore 済み。※ この値で本番ビルドするとバンドルに埋まるので公開配布はしないこと。
+  const envKey = (import.meta as any).env?.VITE_ANTHROPIC_API_KEY
+  return typeof envKey === 'string' ? envKey : ''
 }
 
 export function setApiKey(key: string): void {

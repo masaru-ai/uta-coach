@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Recorder } from './audio/recorder'
 import { decodeToBuffer, toContour, compareContours } from './audio/analyze'
 import type { Contour, Comparison } from './audio/analyze'
 import { makeAdvice } from './advice'
@@ -40,6 +41,7 @@ export function App() {
   const [error, setError] = useState<string>('')
 
   const [userContour, setUserContour] = useState<Contour | null>(null)
+  const [scoredRef, setScoredRef] = useState<Contour | null>(null) // 採点に使ったお手本（キー変更ぶん移調済み）
   const [comparison, setComparison] = useState<Comparison | null>(null)
   const [score, setScore] = useState<ScoreResult | null>(null)
   const [ruleAdvice, setRuleAdvice] = useState<ReturnType<typeof makeAdvice> | null>(null)
@@ -49,9 +51,14 @@ export function App() {
 
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [query, setQuery] = useState('')
-  const [showSettings, setShowSettings] = useState(false)
+  const [showSettings, setShowSettings] = useState(!hasApiKey())
   const [keyInput, setKeyInput] = useState('')
   const [keySaved, setKeySaved] = useState(hasApiKey())
+
+  // 録音（音源なしで歌う）用
+  const [recStatus, setRecStatus] = useState<'idle' | 'recording' | 'analyzing'>('idle')
+  const [userAudioUrl, setUserAudioUrl] = useState<string>('')
+  const recorderRef = useRef<Recorder | null>(null)
 
   const resultRef = useRef<HTMLDivElement>(null)
 
@@ -69,8 +76,9 @@ export function App() {
 
   // モード切替で採点だけやり直す（録り直し不要）
   useEffect(() => {
-    if (userContour && current && comparison) {
-      setScore(scoreSong(userContour, current.contour, comparison, mode))
+    const ref = scoredRef ?? current?.contour
+    if (userContour && ref && comparison) {
+      setScore(scoreSong(userContour, ref, comparison, mode))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
@@ -103,6 +111,7 @@ export function App() {
 
   function resetResults() {
     setUserContour(null)
+    setScoredRef(null)
     setComparison(null)
     setScore(null)
     setRuleAdvice(null)
@@ -165,12 +174,15 @@ export function App() {
   }
 
   // カラオケで歌い終わった → 採点＆アドバイス
-  async function onSang(uc: Contour) {
+  // keyShift: キー変更した半音数。お手本も同じだけ移調して比較する。
+  async function onSang(uc: Contour, keyShift = 0) {
     if (!current) return
+    const refUsed = keyShift ? transposeContour(current.contour, keyShift) : current.contour
     setUserContour(uc)
-    const cmp = compareContours(uc, current.contour)
+    setScoredRef(refUsed)
+    const cmp = compareContours(uc, refUsed)
     setComparison(cmp)
-    const sc = scoreSong(uc, current.contour, cmp, mode)
+    const sc = scoreSong(uc, refUsed, cmp, mode)
     setScore(sc)
     const rb = makeAdvice(cmp)
     setRuleAdvice(rb)
@@ -203,6 +215,39 @@ export function App() {
       }
     } else {
       setAiState('off')
+    }
+  }
+
+  // --- 録音（音源を流さずに歌って採点） ---
+  async function startRecording() {
+    setError('')
+    try {
+      const rec = new Recorder()
+      await rec.start()
+      recorderRef.current = rec
+      setRecStatus('recording')
+    } catch {
+      setError('マイクを使えませんでした。ブラウザのマイク許可を確認してください。')
+      setRecStatus('idle')
+    }
+  }
+
+  async function stopRecording() {
+    const rec = recorderRef.current
+    if (!rec || !current) return
+    setRecStatus('analyzing')
+    try {
+      const blob = await rec.stop()
+      recorderRef.current = null
+      if (userAudioUrl) URL.revokeObjectURL(userAudioUrl)
+      setUserAudioUrl(URL.createObjectURL(blob))
+      const buf = await decodeToBuffer(blob)
+      const contour = await toContour(buf)
+      await onSang(contour)
+    } catch (err) {
+      setError('解析に失敗しました: ' + (err as Error).message)
+    } finally {
+      setRecStatus('idle')
     }
   }
 
@@ -319,6 +364,28 @@ export function App() {
             onComplete={onSang}
             onExit={() => setCurrent(null)}
           />
+
+          <div className="rec-alt">
+            <p className="hint">または、音源を流さずに自分だけで歌って録音・採点する：</p>
+            <div className="rec-controls">
+              {recStatus === 'recording' ? (
+                <button className="btn rec-stop" onClick={stopRecording}>
+                  ⏹ 停止して採点
+                </button>
+              ) : (
+                <button
+                  className="btn rec-start"
+                  onClick={startRecording}
+                  disabled={recStatus === 'analyzing'}
+                >
+                  ⏺ 録音だけする
+                </button>
+              )}
+              {recStatus === 'recording' && <span className="rec-dot">録音中…</span>}
+              {recStatus === 'analyzing' && <span className="analyzing">解析中…</span>}
+            </div>
+            {userAudioUrl && <audio className="player" controls src={userAudioUrl} />}
+          </div>
         </section>
       )}
 
@@ -328,7 +395,7 @@ export function App() {
       {userContour && current && (
         <section className="card">
           <h2>ズレの可視化</h2>
-          <PitchChart user={userContour} ref={current.contour} />
+          <PitchChart user={userContour} ref={scoredRef ?? current.contour} />
         </section>
       )}
 
@@ -489,6 +556,19 @@ function Metric({ label, value }: { label: string; value: string }) {
       <div className="metric-label">{label}</div>
     </div>
   )
+}
+
+// お手本カーブを n 半音だけ移調する（キー変更ぶんを採点でも揃えるため）
+function transposeContour(c: Contour, semitones: number): Contour {
+  const r = Math.pow(2, semitones / 12)
+  return {
+    duration: c.duration,
+    points: c.points.map((p) => ({
+      ...p,
+      midi: p.midi == null ? null : p.midi + semitones,
+      hz: p.hz == null ? null : p.hz * r,
+    })),
+  }
 }
 
 function fmtTime(sec: number): string {

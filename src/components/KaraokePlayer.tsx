@@ -1,31 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
+import { PitchShifter } from 'soundtouchjs'
 import type { Contour, PitchPoint } from '../audio/analyze'
-import { detectPitch, hzToMidi } from '../audio/pitch'
+import { decodeToBuffer } from '../audio/analyze'
+import { detectPitch, hzToMidi, midiToNoteName } from '../audio/pitch'
 
 // =============================================================
-// カラオケ再生：音源を流しながら音程バーをスクロールさせ、
-// マイクの声をリアルタイムに点で重ね、歌い終わりに採点用の
-// ユーザー音程カーブ(Contour)を返す。
+// カラオケ再生：音源を流しながら音程バーをスクロールさせ、マイクの声を
+// リアルタイムに点で重ね、歌い終わりに採点用のユーザー音程カーブを返す。
+//
+// キー（高さ）＝ソフトのピッチシフト(soundtouchjs)で半音/オクターブ単位の移調（テンポは維持）。
+// テンポ＝再生速度（音程は維持）。どちらも歌いながら変更可。
+// 移調したぶんは音程バーも採点も同じだけずらす（keyShift を onComplete で返す）。
 // =============================================================
 
 interface Bar {
   startT: number
   endT: number
-  note: number // MIDIノート（整数）
+  note: number // MIDIノート（整数, 原曲キー）
 }
 
 interface Props {
   name: string
-  blob: Blob // 再生する音源
-  contour: Contour // お手本（音程バー・採点の元）
-  onComplete: (userContour: Contour) => void
+  blob: Blob
+  contour: Contour
+  onComplete: (userContour: Contour, keyShift: number) => void
   onExit: () => void
 }
 
-const PPS = 130 // 1秒あたりの横ピクセル（スクロール速度）
-const NOW_RATIO = 0.28 // 「今」ラインの横位置（左から28%）
+const PPS = 130
+const NOW_RATIO = 0.28
+const BUFFER_SIZE = 4096
 
-// お手本カーブを、半音ごとのフラットな音程バーに分割する
 function buildBars(contour: Contour): Bar[] {
   const bars: Bar[] = []
   let cur: Bar | null = null
@@ -51,13 +56,19 @@ function buildBars(contour: Contour): Bar[] {
 
 export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
   const ctxRef = useRef<AudioContext | null>(null)
   const analyserRef = useRef<AnalyserNode | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const shifterRef = useRef<PitchShifter | null>(null)
+  const bufferRef = useRef<AudioBuffer | null>(null)
   const rafRef = useRef<number | null>(null)
   const pointsRef = useRef<PitchPoint[]>([])
   const liveMidiRef = useRef<number | null>(null)
+  const endedRef = useRef(false)
+
+  // 再生位置(原曲秒)の補間用
+  const posEventRef = useRef(0)
+  const posWallRef = useRef(0)
 
   const barsRef = useRef<Bar[]>(buildBars(contour))
   const rangeRef = useRef<{ min: number; max: number }>({ min: 48, max: 72 })
@@ -65,8 +76,22 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
   const [phase, setPhase] = useState<'ready' | 'countdown' | 'singing' | 'error'>('ready')
   const [count, setCount] = useState(3)
   const [errorMsg, setErrorMsg] = useState('')
+  const [keyShift, setKeyShift] = useState(0) // 半音
+  const [tempo, setTempo] = useState(1) // 0.5〜1.5
+  const keyShiftRef = useRef(0)
 
-  // 音程レンジを決めておく
+  useEffect(() => {
+    keyShiftRef.current = keyShift
+    if (shifterRef.current) shifterRef.current.pitchSemitones = keyShift
+    draw(currentPos())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyShift])
+
+  useEffect(() => {
+    if (shifterRef.current) shifterRef.current.tempo = tempo
+  }, [tempo])
+
+  // 音程レンジ
   useEffect(() => {
     let lo = Infinity
     let hi = -Infinity
@@ -81,21 +106,20 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
       hi = 72
     }
     rangeRef.current = { min: Math.floor(lo) - 3, max: Math.ceil(hi) + 3 }
-    draw(0) // 初期描画
+    draw(0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  const audioUrl = useRef<string>('')
-  useEffect(() => {
-    audioUrl.current = URL.createObjectURL(blob)
-    return () => {
-      if (audioUrl.current) URL.revokeObjectURL(audioUrl.current)
-    }
-  }, [blob])
 
   function cleanup() {
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     rafRef.current = null
+    try {
+      shifterRef.current?.off()
+      shifterRef.current?.disconnect()
+    } catch {
+      /* ignore */
+    }
+    shifterRef.current = null
     streamRef.current?.getTracks().forEach((t) => t.stop())
     streamRef.current = null
     ctxRef.current?.close().catch(() => {})
@@ -105,64 +129,88 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
 
   useEffect(() => () => cleanup(), [])
 
+  function currentPos(): number {
+    // 直近イベントからの経過を tempo ぶん進めて補間（原曲秒）
+    if (phase !== 'singing' || posWallRef.current === 0) return posEventRef.current
+    const dt = (performance.now() - posWallRef.current) / 1000
+    return posEventRef.current + dt * tempo
+  }
+
   async function start() {
     setErrorMsg('')
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      streamRef.current = stream
       const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
       await ctx.resume().catch(() => {})
-      const src = ctx.createMediaStreamSource(stream)
+      ctxRef.current = ctx
+
+      // 音源をこの ctx で復号（サンプルレートを合わせる）
+      if (!bufferRef.current) {
+        try {
+          bufferRef.current = await ctx.decodeAudioData(await blob.arrayBuffer())
+        } catch {
+          bufferRef.current = await decodeToBuffer(blob)
+        }
+      }
+
+      // マイク
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      streamRef.current = stream
+      const srcNode = ctx.createMediaStreamSource(stream)
       const analyser = ctx.createAnalyser()
       analyser.fftSize = 2048
-      src.connect(analyser)
-      ctxRef.current = ctx
+      srcNode.connect(analyser)
       analyserRef.current = analyser
     } catch {
-      setErrorMsg('マイクを使えませんでした。ブラウザのマイク許可を確認してください。')
+      setErrorMsg('マイク／音源を準備できませんでした。マイク許可や音源を確認してください。')
       setPhase('error')
       return
     }
 
-    // カウントダウン 3→2→1
     setPhase('countdown')
-    setCount(3)
     for (let c = 3; c >= 1; c--) {
       setCount(c)
       await sleep(700)
     }
 
-    // 再生＋録音開始
+    // ピッチシフター作成＆再生開始
+    const ctx = ctxRef.current!
+    endedRef.current = false
     pointsRef.current = []
-    const audio = audioRef.current!
-    audio.currentTime = 0
+    posEventRef.current = 0
+    posWallRef.current = performance.now()
+
+    const shifter = new PitchShifter(ctx, bufferRef.current!, BUFFER_SIZE, () => onEnd())
+    shifter.tempo = tempo
+    shifter.pitchSemitones = keyShiftRef.current
+    shifter.on('play', (d) => {
+      posEventRef.current = d.timePlayed
+      posWallRef.current = performance.now()
+    })
+    shifter.connect(ctx.destination)
+    shifterRef.current = shifter
+
     setPhase('singing')
-    try {
-      await audio.play()
-    } catch {
-      setErrorMsg('音源を再生できませんでした。')
-      setPhase('error')
-      return
-    }
     loop()
   }
 
+  function onEnd() {
+    if (endedRef.current) return
+    finish()
+  }
+
   function loop() {
-    const audio = audioRef.current
     const analyser = analyserRef.current
     const ctx = ctxRef.current
-    if (!audio || !analyser || !ctx) return
+    if (!analyser || !ctx) return
 
-    const t = audio.currentTime
+    const pos = currentPos()
     const buf = new Float32Array(analyser.fftSize)
     analyser.getFloatTimeDomainData(buf)
 
-    // 音量(RMS)
     let sumSq = 0
     for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i]
     const rms = Math.sqrt(sumSq / buf.length)
 
-    // 音程検出（小さすぎる音は無視）
     let hz: number | null = null
     let clarity = 0
     if (rms > 0.01) {
@@ -172,33 +220,23 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
     }
     const midi = hz ? hzToMidi(hz) : null
     liveMidiRef.current = midi
-    pointsRef.current.push({ t, hz, midi, clarity, rms })
+    pointsRef.current.push({ t: pos, hz, midi, clarity, rms })
 
-    draw(t)
-
-    if (audio.ended || audio.paused) {
-      finish()
-      return
-    }
+    draw(pos)
     rafRef.current = requestAnimationFrame(loop)
   }
 
   function finish() {
-    const audio = audioRef.current
-    const duration = audio?.duration && isFinite(audio.duration) ? audio.duration : 0
+    endedRef.current = true
+    const dur = contour.duration
     const pts = pointsRef.current
     const userContour: Contour = {
       points: pts.slice(),
-      duration: duration || (pts.length ? pts[pts.length - 1].t : 0),
+      duration: dur || (pts.length ? pts[pts.length - 1].t : 0),
     }
+    const ks = keyShiftRef.current
     cleanup()
-    onComplete(userContour)
-  }
-
-  function stopEarly() {
-    const audio = audioRef.current
-    audio?.pause()
-    finish()
+    onComplete(userContour, ks)
   }
 
   function draw(nowT: number) {
@@ -215,17 +253,32 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
     ctx2d.fillStyle = '#0d0e1f'
     ctx2d.fillRect(0, 0, W, H)
 
-    const { min, max } = rangeRef.current
+    const ks = keyShiftRef.current
+    const min = rangeRef.current.min + ks
+    const max = rangeRef.current.max + ks
     const nowX = W * NOW_RATIO
     const y = (midi: number) => 10 + (1 - (midi - min) / (max - min)) * (H - 20)
     const x = (t: number) => nowX + (t - nowT) * PPS
 
-    // 音程バー
+    // ドの位置にうっすらガイド線
+    for (let m = Math.ceil(min); m <= Math.floor(max); m++) {
+      if (((m % 12) + 12) % 12 !== 0) continue
+      const yy = y(m)
+      ctx2d.strokeStyle = '#1b1d36'
+      ctx2d.beginPath()
+      ctx2d.moveTo(0, yy)
+      ctx2d.lineTo(W, yy)
+      ctx2d.stroke()
+      ctx2d.fillStyle = '#4a4f78'
+      ctx2d.font = '10px sans-serif'
+      ctx2d.fillText(midiToNoteName(m), 4, yy - 3)
+    }
+
     for (const b of barsRef.current) {
       const x1 = x(b.startT)
       const x2 = x(b.endT)
       if (x2 < -20 || x1 > W + 20) continue
-      const yy = y(b.note)
+      const yy = y(b.note + ks)
       const passed = b.endT < nowT
       const active = b.startT <= nowT && nowT <= b.endT
       ctx2d.fillStyle = active ? '#ffd24d' : passed ? '#3a4068' : '#4da3ff'
@@ -233,7 +286,6 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
       ctx2d.fill()
     }
 
-    // 「今」ライン
     ctx2d.strokeStyle = '#ff5b9e'
     ctx2d.lineWidth = 2
     ctx2d.beginPath()
@@ -241,14 +293,11 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
     ctx2d.lineTo(nowX, H)
     ctx2d.stroke()
 
-    // 自分の声（点）
     const m = liveMidiRef.current
     if (m != null) {
-      // 近いお手本バーとの差で色分け
       const target = nearestBarNote(barsRef.current, nowT)
-      let diff = target != null ? Math.abs(((m - target + 6) % 12) - 6) : 99
-      const close = diff < 0.7
-      ctx2d.fillStyle = close ? '#46d19e' : '#ff8a5b'
+      const diff = target != null ? Math.abs(((m - (target + ks) + 6) % 12) - 6) : 99
+      ctx2d.fillStyle = diff < 0.7 ? '#46d19e' : '#ff8a5b'
       ctx2d.beginPath()
       ctx2d.arc(nowX, y(m), 8, 0, Math.PI * 2)
       ctx2d.fill()
@@ -256,6 +305,7 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
   }
 
   const showStart = phase === 'ready' || phase === 'error'
+  const keyLabel = keyShift === 0 ? '原曲' : (keyShift > 0 ? '+' : '') + keyShift
 
   return (
     <div className="karaoke">
@@ -266,18 +316,43 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
         </button>
       </div>
 
+      {/* キー・テンポ操作 */}
+      <div className="kt-controls">
+        <div className="kt-row">
+          <span className="kt-label">キー</span>
+          <button className="kt-btn" onClick={() => setKeyShift((v) => Math.max(-12, v - 12))} title="1オクターブ下">⤓</button>
+          <button className="kt-btn" onClick={() => setKeyShift((v) => Math.max(-12, v - 1))}>−</button>
+          <span className="kt-val">{keyLabel}</span>
+          <button className="kt-btn" onClick={() => setKeyShift((v) => Math.min(12, v + 1))}>＋</button>
+          <button className="kt-btn" onClick={() => setKeyShift((v) => Math.min(12, v + 12))} title="1オクターブ上">⤒</button>
+          {keyShift !== 0 && <button className="kt-reset" onClick={() => setKeyShift(0)}>戻す</button>}
+        </div>
+        <div className="kt-row">
+          <span className="kt-label">テンポ</span>
+          <input
+            type="range"
+            min={0.5}
+            max={1.5}
+            step={0.05}
+            value={tempo}
+            onChange={(e) => setTempo(Number(e.target.value))}
+            className="kt-slider"
+          />
+          <span className="kt-val">{Math.round(tempo * 100)}%</span>
+          {tempo !== 1 && <button className="kt-reset" onClick={() => setTempo(1)}>戻す</button>}
+        </div>
+      </div>
+
       <div className="karaoke-stage">
         <canvas ref={canvasRef} className="karaoke-canvas" />
         {phase === 'countdown' && <div className="karaoke-count">{count}</div>}
         {phase === 'ready' && (
           <div className="karaoke-overlay">
-            <p>お手本の音源が流れます。<br />ピンクの「今」ラインに来た青いバーの高さで歌ってください。</p>
+            <p>お手本の音源が流れます。<br />ピンクの「今」ラインに来た青いバーの高さで歌ってください。<br />キー・テンポは歌いながらでも変えられます。</p>
           </div>
         )}
         {phase === 'error' && <div className="karaoke-overlay error-text">{errorMsg}</div>}
       </div>
-
-      <audio ref={audioRef} src={audioUrl.current} preload="auto" />
 
       <div className="karaoke-controls">
         {showStart ? (
@@ -285,7 +360,7 @@ export function KaraokePlayer({ name, blob, contour, onComplete, onExit }: Props
             ● スタート（カウント後に再生）
           </button>
         ) : (
-          <button className="btn rec-stop" onClick={stopEarly} disabled={phase === 'countdown'}>
+          <button className="btn rec-stop" onClick={finish} disabled={phase === 'countdown'}>
             ⏹ 途中でやめて採点
           </button>
         )}
