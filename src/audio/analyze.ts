@@ -14,9 +14,10 @@ export interface Contour {
 }
 
 const FRAME_SIZE = 2048
-const HOP = 512
+const HOP = 1024 // 512→1024。音程バーは十分な密度を保ちつつ、解析フレーム数を半減
+const ANALYZE_STEP = 2 // 自己相関の内側ループを1つおきに（計算量を半減、精度はほぼ維持）
 
-// AudioBuffer（モノラル想定・先頭チャンネル使用）から音程の時系列を抽出する
+// AudioBuffer（モノラル想定・先頭チャンネル使用）から音程の時系列を抽出する（同期・フォールバック用）
 export function extractContour(audio: AudioBuffer): Contour {
   const data = audio.getChannelData(0)
   const sr = audio.sampleRate
@@ -24,11 +25,11 @@ export function extractContour(audio: AudioBuffer): Contour {
 
   for (let start = 0; start + FRAME_SIZE <= data.length; start += HOP) {
     const frame = data.subarray(start, start + FRAME_SIZE)
-    const { hz, clarity } = detectPitch(frame as Float32Array, sr)
+    const { hz, clarity } = detectPitch(frame as Float32Array, sr, ANALYZE_STEP)
     const t = (start + FRAME_SIZE / 2) / sr
     let sumSq = 0
-    for (let i = 0; i < frame.length; i++) sumSq += frame[i] * frame[i]
-    const rms = Math.sqrt(sumSq / frame.length)
+    for (let i = 0; i < frame.length; i += ANALYZE_STEP) sumSq += frame[i] * frame[i]
+    const rms = Math.sqrt(sumSq / (frame.length / ANALYZE_STEP))
     points.push({
       t,
       hz,
@@ -66,12 +67,56 @@ export async function resampleMono(audio: AudioBuffer, targetSr = ANALYZE_SR): P
 }
 
 // デコード済み AudioBuffer → 解析用に軽量化 → 音程コントゥア。
-// UIをブロックしないよう、重い処理の前後で描画に制御を返す。
-export async function toContour(audio: AudioBuffer): Promise<Contour> {
+// 重い自己相関は Web Worker に逃がし、UIを固めずに進捗(onProgress)を返す。
+// Worker が使えない環境では同期版にフォールバック。
+export async function toContour(
+  audio: AudioBuffer,
+  onProgress?: (p: number) => void
+): Promise<Contour> {
   const light = await resampleMono(audio)
-  // 次の描画フレームまで待ってから計算（"解析中…"表示を確実に出す）
-  await new Promise((r) => requestAnimationFrame(() => r(null)))
-  return extractContour(light)
+  const data = light.getChannelData(0)
+  const sr = light.sampleRate
+  const duration = audio.duration
+
+  if (typeof Worker === 'undefined') {
+    await new Promise((r) => requestAnimationFrame(() => r(null)))
+    return extractContour(light)
+  }
+
+  return new Promise<Contour>((resolve, reject) => {
+    let worker: Worker
+    try {
+      worker = new Worker(new URL('./contour.worker.ts', import.meta.url), { type: 'module' })
+    } catch {
+      // Worker 生成に失敗したら同期版
+      resolve(extractContour(light))
+      return
+    }
+    // PCM をコピーして transfer（元 AudioBuffer を壊さない）
+    const pcm = new Float32Array(data)
+    worker.onmessage = (e: MessageEvent) => {
+      const msg = e.data
+      if (msg.type === 'progress') {
+        onProgress?.(msg.p)
+      } else if (msg.type === 'done') {
+        worker.terminate()
+        resolve({ points: msg.points, duration })
+      }
+    }
+    worker.onerror = (err) => {
+      worker.terminate()
+      // 失敗時は同期版で救済
+      try {
+        resolve(extractContour(light))
+      } catch {
+        reject(err)
+      }
+    }
+    worker.postMessage(
+      { pcm, sampleRate: sr, duration, frameSize: FRAME_SIZE, hop: HOP, step: ANALYZE_STEP },
+      [pcm.buffer]
+    )
+  })
 }
 
 // 音声ファイル(Blob/File)をデコードして AudioBuffer にする

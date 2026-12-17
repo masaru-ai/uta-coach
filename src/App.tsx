@@ -38,6 +38,7 @@ export function App() {
   const [current, setCurrent] = useState<CurrentSong | null>(null)
   const [busy, setBusy] = useState<string>('') // 空=idle, それ以外は作業中の表示文
   const [refProgress, setRefProgress] = useState<number | null>(null)
+  const [analyzeProgress, setAnalyzeProgress] = useState<number | null>(null)
   const [error, setError] = useState<string>('')
 
   const [userContour, setUserContour] = useState<Contour | null>(null)
@@ -125,11 +126,15 @@ export function App() {
     const file = e.target.files?.[0]
     if (!file) return
     setError('')
-    setBusy('曲を解析して登録中…')
+    setBusy('音源を読み込み中…')
     setRefProgress(null)
+    setAnalyzeProgress(null)
     try {
       const buf = await decodeToBuffer(file, (p) => setRefProgress(p))
-      const contour = await toContour(buf)
+      setRefProgress(null)
+      setBusy('')
+      setAnalyzeProgress(0)
+      const contour = await toContour(buf, (p) => setAnalyzeProgress(p))
       const meta = await addSong(file.name, file, contour, buf.duration)
       await refreshSongs()
       resetResults()
@@ -142,6 +147,7 @@ export function App() {
     } finally {
       setBusy('')
       setRefProgress(null)
+      setAnalyzeProgress(null)
       e.target.value = ''
     }
   }
@@ -308,7 +314,17 @@ export function App() {
             <span className="hint"> （高速取り込み中。曲の長さの約1/3でおわります）</span>
           </div>
         )}
-        {busy && refProgress == null && <div className="ref-progress">{busy}</div>}
+        {analyzeProgress != null && (
+          <div className="ref-progress">
+            🎵 音程を解析中… {Math.round(analyzeProgress * 100)}%
+            <div className="pbar">
+              <div className="pbar-fill" style={{ width: `${Math.round(analyzeProgress * 100)}%` }} />
+            </div>
+          </div>
+        )}
+        {busy && refProgress == null && analyzeProgress == null && (
+          <div className="ref-progress">{busy}</div>
+        )}
 
         {songs.length > 0 && (
           <div className="search-row">
