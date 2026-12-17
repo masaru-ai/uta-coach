@@ -121,34 +121,48 @@ export function App() {
     setAiError('')
   }
 
-  // ファイル選択 → 解析 → ライブラリに保存 → その曲を選択
+  // ファイル選択（複数可）→ 1曲ずつ 解析 → ライブラリ保存。最初の1曲を選択。
   async function onPickReference(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
+    const inputEl = e.target
+    const files = Array.from(inputEl.files ?? [])
+    inputEl.value = '' // 同じファイルを選び直せるよう、awaitより前に即リセット
+    if (files.length === 0) return
+
     setError('')
-    setBusy('音源を読み込み中…')
-    setRefProgress(null)
-    setAnalyzeProgress(null)
-    try {
-      const buf = await decodeToBuffer(file, (p) => setRefProgress(p))
-      setRefProgress(null)
-      setBusy('')
-      setAnalyzeProgress(0)
-      const contour = await toContour(buf, (p) => setAnalyzeProgress(p))
-      const meta = await addSong(file.name, file, contour, buf.duration)
-      await refreshSongs()
-      resetResults()
-      setCurrent({ id: meta.id, name: meta.name, blob: file, contour })
-    } catch (err) {
-      setError(
-        'この音源は読み込めませんでした。別の形式（mp3 / m4a / wav）や別の動画で試してみてください。詳細: ' +
-          (err as Error).message
-      )
-    } finally {
-      setBusy('')
+    const errors: string[] = []
+    let first: CurrentSong | null = null
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+      const label = files.length > 1 ? `（${i + 1}/${files.length}曲目）` : ''
       setRefProgress(null)
       setAnalyzeProgress(null)
-      e.target.value = ''
+      setBusy(`音源を読み込み中…${label}`)
+      try {
+        const buf = await decodeToBuffer(file, (p) => setRefProgress(p))
+        setRefProgress(null)
+        setBusy(`音程を解析中…${label}`)
+        setAnalyzeProgress(0)
+        const contour = await toContour(buf, (p) => setAnalyzeProgress(p))
+        const meta = await addSong(file.name, file, contour, buf.duration)
+        if (!first) first = { id: meta.id, name: meta.name, blob: file, contour }
+      } catch (err) {
+        errors.push(`${file.name}: ${(err as Error).message}`)
+      }
+    }
+
+    setBusy('')
+    setRefProgress(null)
+    setAnalyzeProgress(null)
+    await refreshSongs()
+    if (first) {
+      resetResults()
+      setCurrent(first)
+    }
+    if (errors.length) {
+      setError(
+        '一部の曲を追加できませんでした（別形式 mp3/m4a/wav や別ファイルでお試しを）:\n' + errors.join('\n')
+      )
     }
   }
 
@@ -305,8 +319,8 @@ export function App() {
           mp3 / m4a / wav のほか、写真フォルダの動画（mov / mp4）もOK。
         </p>
         <label className="file-btn">
-          ＋ 曲を追加（ファイル／動画）
-          <input type="file" accept="audio/*,video/*" onChange={onPickReference} hidden />
+          ＋ 曲を追加（複数まとめてOK）
+          <input type="file" accept="audio/*,video/*" multiple onChange={onPickReference} hidden />
         </label>
         {refProgress != null && (
           <div className="ref-progress">
