@@ -155,12 +155,15 @@ function resolveDuration(el: HTMLMediaElement): Promise<number> {
     }
     el.addEventListener('timeupdate', onEv)
     el.addEventListener('durationchange', onEv)
+    el.addEventListener('seeked', onEv)
     try {
+      el.muted = true
       el.currentTime = 1e7 // 大きな値へシーク→ brower が実長を計算する
     } catch {
       /* ignore */
     }
-    setTimeout(() => finish(el.duration), 3000) // 保険
+    // 取れなくても止めない。短めに打ち切り、以降は取り込み中に取り直す。
+    setTimeout(() => finish(el.duration), 1500)
   })
 }
 
@@ -189,6 +192,7 @@ async function captureViaMediaElement(
     if (!(duration > 0)) {
       duration = await resolveDuration(el)
     }
+    el.muted = false // resolveDuration で muted にしたのを戻す（取り込み信号が無音にならないように）
 
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
     await ctx.resume().catch(() => {})
@@ -199,10 +203,18 @@ async function captureViaMediaElement(
     const silent = ctx.createGain()
     silent.gain.value = 0
 
+    // 再生開始後に duration が確定することも多いので、取り込み中に取り直す。
+    // それでも不明なら経過時間ベースで必ず前進させる（固まって見えないように）。
+    let dur = duration
     const chunks: Float32Array[] = []
     proc.onaudioprocess = (e) => {
       chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)))
-      if (onProgress && duration > 0) onProgress(Math.min(1, el.currentTime / duration))
+      if (!(dur > 0) && isFinite(el.duration) && el.duration > 0) dur = el.duration
+      if (onProgress) {
+        const ct = el.currentTime || 0
+        const p = dur > 0 ? Math.min(0.99, ct / dur) : Math.min(0.95, ct / (ct + 30))
+        onProgress(p)
+      }
     }
 
     source.connect(proc)
