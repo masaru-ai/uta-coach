@@ -13,9 +13,11 @@ export interface Contour {
 }
 
 const FRAME_SIZE = 2048
-const HOP = 512
+const HOP = 1024
+const ANALYZE_STEP = 2
+const ANALYZE_SR = 16000 // 歌声は〜1100Hz。16kHzに落として計算量を大幅削減
 
-// AudioBuffer（モノラル想定・先頭チャンネル使用）から音程の時系列を抽出する
+// AudioBuffer（モノラル想定・先頭チャンネル使用）から音程の時系列を抽出する（同期・フォールバック）
 export function extractContour(audio: AudioBuffer): Contour {
   const data = audio.getChannelData(0)
   const sr = audio.sampleRate
@@ -23,7 +25,7 @@ export function extractContour(audio: AudioBuffer): Contour {
 
   for (let start = 0; start + FRAME_SIZE <= data.length; start += HOP) {
     const frame = data.subarray(start, start + FRAME_SIZE)
-    const { hz, clarity } = detectPitch(frame as Float32Array, sr)
+    const { hz, clarity } = detectPitch(frame as Float32Array, sr, ANALYZE_STEP)
     const t = (start + FRAME_SIZE / 2) / sr
     points.push({
       t,
@@ -34,6 +36,66 @@ export function extractContour(audio: AudioBuffer): Contour {
   }
 
   return { points, duration: audio.duration }
+}
+
+// 解析用にモノラル＆16kHzへ落とす（速くするため）
+async function resampleMono(audio: AudioBuffer, targetSr = ANALYZE_SR): Promise<AudioBuffer> {
+  if (audio.sampleRate <= targetSr && audio.numberOfChannels === 1) return audio
+  try {
+    const length = Math.max(1, Math.ceil(audio.duration * targetSr))
+    const OfflineCtx = (window as any).OfflineAudioContext || (window as any).webkitOfflineAudioContext
+    const offline = new OfflineCtx(1, length, targetSr)
+    const src = offline.createBufferSource()
+    src.buffer = audio
+    src.connect(offline.destination)
+    src.start()
+    return await offline.startRendering()
+  } catch {
+    return audio
+  }
+}
+
+// デコード済み AudioBuffer → 軽量化 → 音程コントゥア。
+// 重い自己相関は Web Worker に逃がし、UIを固めず進捗(onProgress 0〜1)を返す。
+export async function toContour(
+  audio: AudioBuffer,
+  onProgress?: (p: number) => void
+): Promise<Contour> {
+  const light = await resampleMono(audio)
+  const data = light.getChannelData(0)
+  const sr = light.sampleRate
+  const duration = audio.duration
+
+  if (typeof Worker === 'undefined') {
+    return extractContour(light)
+  }
+
+  return new Promise<Contour>((resolve) => {
+    let worker: Worker
+    try {
+      worker = new Worker(new URL('./contour.worker.ts', import.meta.url), { type: 'module' })
+    } catch {
+      resolve(extractContour(light))
+      return
+    }
+    const pcm = new Float32Array(data) // コピーして transfer（元を壊さない）
+    worker.onmessage = (e: MessageEvent) => {
+      const msg = e.data
+      if (msg.type === 'progress') onProgress?.(msg.p)
+      else if (msg.type === 'done') {
+        worker.terminate()
+        resolve({ points: msg.points, duration })
+      }
+    }
+    worker.onerror = () => {
+      worker.terminate()
+      resolve(extractContour(light))
+    }
+    worker.postMessage(
+      { pcm, sampleRate: sr, frameSize: FRAME_SIZE, hop: HOP, step: ANALYZE_STEP },
+      [pcm.buffer]
+    )
+  })
 }
 
 // 音声ファイル(Blob/File)をデコードして AudioBuffer にする

@@ -7,7 +7,9 @@ export interface PitchResult {
   clarity: number // 0〜1。周期性の強さ。母音でははっきり高く、無音/子音では低い。
 }
 
-export function detectPitch(buf: Float32Array, sampleRate: number): PitchResult {
+// step: 自己相関の内側ループを何サンプルおきに計算するか（1=全部, 2=半分…）。
+// 全曲の一括解析では step=2 程度で精度をほぼ保ちつつ計算量を減らせる（比なので割らなくてよい）。
+export function detectPitch(buf: Float32Array, sampleRate: number, step = 1): PitchResult {
   const n = buf.length
 
   // 音量が小さすぎるフレームは無声とみなす（RMSしきい値）
@@ -24,7 +26,7 @@ export function detectPitch(buf: Float32Array, sampleRate: number): PitchResult 
   for (let lag = minLag; lag <= maxLag; lag++) {
     let acf = 0
     let norm = 0
-    for (let i = 0; i < n - lag; i++) {
+    for (let i = 0; i < n - lag; i += step) {
       acf += buf[i] * buf[i + lag]
       norm += buf[i] * buf[i] + buf[i + lag] * buf[i + lag]
     }

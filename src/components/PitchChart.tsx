@@ -1,15 +1,19 @@
 import { useEffect, useRef } from 'react'
 import type { Contour } from '../audio/analyze'
 import { midiToNoteName } from '../audio/pitch'
+import { TECH_INFO } from '../techniques'
+import type { TechniqueMark } from '../techniques'
 
 interface Props {
   user: Contour | null
   ref: Contour | null
+  marks?: TechniqueMark[] // 本家のテクニック位置（任意）
+  playheadT?: number | null // 本家再生位置(秒)（任意）
 }
 
 // 本家(青)と自分(ピンク)の音程カーブを時間軸に重ねて描く。
 // 縦軸=音の高さ(MIDIノート), 横軸=時間(秒)。
-export function PitchChart({ user, ref: refContour }: Props) {
+export function PitchChart({ user, ref: refContour, marks, playheadT }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -111,6 +115,48 @@ export function PitchChart({ user, ref: refContour }: Props) {
     if (refContour) draw(refContour, '#4da3ff', 2.5)
     if (user) draw(user, '#ff5b9e', 2)
 
+    // テクニックのマーカー（本家の該当位置に色付きで）
+    if (marks && marks.length) {
+      for (const m of marks) {
+        const info = TECH_INFO[m.type]
+        const yy = y(m.note)
+        if (m.tEnd - m.tStart > 0.05) {
+          // 範囲（ビブラート/ロングトーン/しゃくり/フォール）→ 太めの下線
+          ctx.strokeStyle = info.color
+          ctx.lineWidth = 4
+          ctx.lineCap = 'round'
+          ctx.globalAlpha = 0.9
+          ctx.beginPath()
+          ctx.moveTo(x(m.tStart), yy + 9)
+          ctx.lineTo(x(m.tEnd), yy + 9)
+          ctx.stroke()
+          ctx.globalAlpha = 1
+        } else {
+          // 点（こぶし）→ 小さな菱形
+          ctx.fillStyle = info.color
+          const px = x(m.tStart)
+          ctx.beginPath()
+          ctx.moveTo(px, yy - 7)
+          ctx.lineTo(px + 5, yy - 2)
+          ctx.lineTo(px, yy + 3)
+          ctx.lineTo(px - 5, yy - 2)
+          ctx.closePath()
+          ctx.fill()
+        }
+      }
+    }
+
+    // 本家の再生位置ライン
+    if (playheadT != null && playheadT >= 0) {
+      const px = x(playheadT)
+      ctx.strokeStyle = '#ffd24d'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(px, 4)
+      ctx.lineTo(px, H - padB)
+      ctx.stroke()
+    }
+
     // 時間軸ラベル
     ctx.fillStyle = '#6a6f9a'
     ctx.font = '10px sans-serif'
@@ -118,7 +164,7 @@ export function PitchChart({ user, ref: refContour }: Props) {
     for (let s = 0; s <= maxT; s += Math.max(1, Math.ceil(maxT / 8))) {
       ctx.fillText(`${s}s`, x(s), H - 6)
     }
-  }, [user, refContour])
+  }, [user, refContour, marks, playheadT])
 
   return (
     <div className="chart-wrap">

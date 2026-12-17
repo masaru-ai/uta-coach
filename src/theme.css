@@ -257,3 +257,86 @@ body {
   font-size: 12px;
   margin-top: 28px;
 }
+
+/* --- 進捗バー --- */
+.pbar {
+  height: 6px;
+  background: var(--card-2);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.pbar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #4da3ff, #ff5b9e);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+/* --- テクニック --- */
+.tech-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.tech-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--card-2);
+  border: 1px solid #23264a;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+.tech-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.tech-count {
+  color: var(--accent);
+  margin-left: 2px;
+}
+
+.tech-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.tech-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+
+.tech-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tech-time {
+  cursor: pointer;
+  border: 1px solid #2f335e;
+  background: var(--card-2);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+
+.tech-time:hover {
+  border-color: var(--accent);
+}

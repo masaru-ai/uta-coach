@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Recorder } from './audio/recorder'
-import { decodeToBuffer, extractContour, compareContours } from './audio/analyze'
+import { decodeToBuffer, toContour, compareContours } from './audio/analyze'
 import type { Contour, Comparison } from './audio/analyze'
 import { makeAdvice } from './advice'
 import type { Advice } from './advice'
 import { PitchChart } from './components/PitchChart'
+import { detectTechniques, TECH_INFO } from './techniques'
+import type { TechniqueType } from './techniques'
 
 interface HistoryItem {
   id: string
@@ -20,15 +22,22 @@ export function App() {
   const [status, setStatus] = useState<'idle' | 'recording' | 'analyzing'>('idle')
   const [refContour, setRefContour] = useState<Contour | null>(null)
   const [refName, setRefName] = useState<string>('')
+  const [refAudioUrl, setRefAudioUrl] = useState<string>('')
   const [userContour, setUserContour] = useState<Contour | null>(null)
   const [userAudioUrl, setUserAudioUrl] = useState<string>('')
   const [comparison, setComparison] = useState<Comparison | null>(null)
   const [advice, setAdvice] = useState<Advice | null>(null)
   const [error, setError] = useState<string>('')
   const [refProgress, setRefProgress] = useState<number | null>(null)
+  const [analyzeProgress, setAnalyzeProgress] = useState<number | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
+  const [refTime, setRefTime] = useState<number>(0)
 
   const recorderRef = useRef<Recorder | null>(null)
+  const refAudioRef = useRef<HTMLAudioElement | null>(null)
+
+  // 本家のテクニック検出（本家コントゥアが変わったら再計算）
+  const marks = useMemo(() => (refContour ? detectTechniques(refContour) : []), [refContour])
 
   useEffect(() => {
     try {
@@ -50,10 +59,18 @@ export function App() {
     setError('')
     setStatus('analyzing')
     setRefProgress(null)
+    setAnalyzeProgress(null)
     try {
       const buf = await decodeToBuffer(file, (p) => setRefProgress(p))
-      setRefContour(extractContour(buf))
+      setRefProgress(null)
+      setAnalyzeProgress(0)
+      const contour = await toContour(buf, (p) => setAnalyzeProgress(p))
+      setRefContour(contour)
       setRefName(file.name)
+      // 本家を聴けるように（テクニックの位置確認用）
+      if (refAudioUrl) URL.revokeObjectURL(refAudioUrl)
+      setRefAudioUrl(URL.createObjectURL(file))
+      setRefTime(0)
     } catch (err) {
       setError(
         'この音源は読み込めませんでした。別の形式（mp3 / m4a / wav）や別の動画で試してみてください。詳細: ' +
@@ -62,7 +79,7 @@ export function App() {
     } finally {
       setStatus('idle')
       setRefProgress(null)
-      // 同じファイルを選び直せるように入力をリセット
+      setAnalyzeProgress(null)
       e.target.value = ''
     }
   }
@@ -74,7 +91,7 @@ export function App() {
       await rec.start()
       recorderRef.current = rec
       setStatus('recording')
-    } catch (err) {
+    } catch {
       setError('マイクを使えませんでした。ブラウザのマイク許可を確認してください。')
       setStatus('idle')
     }
@@ -84,6 +101,7 @@ export function App() {
     const rec = recorderRef.current
     if (!rec) return
     setStatus('analyzing')
+    setAnalyzeProgress(0)
     try {
       const blob = await rec.stop()
       recorderRef.current = null
@@ -91,7 +109,7 @@ export function App() {
       setUserAudioUrl(URL.createObjectURL(blob))
 
       const buf = await decodeToBuffer(blob)
-      const contour = extractContour(buf)
+      const contour = await toContour(buf, (p) => setAnalyzeProgress(p))
       setUserContour(contour)
 
       if (refContour) {
@@ -115,14 +133,35 @@ export function App() {
       setError('解析に失敗しました: ' + (err as Error).message)
     } finally {
       setStatus('idle')
+      setAnalyzeProgress(null)
     }
   }
+
+  function seekRef(t: number) {
+    const el = refAudioRef.current
+    if (!el) return
+    el.currentTime = Math.max(0, t - 0.15) // 少し手前から
+    el.play().catch(() => {})
+  }
+
+  // テクニックを種類ごとにまとめる
+  const grouped = useMemo(() => {
+    const g: Record<TechniqueType, typeof marks> = {
+      vibrato: [],
+      shakuri: [],
+      kobushi: [],
+      fall: [],
+      longtone: [],
+    }
+    for (const m of marks) g[m.type].push(m)
+    return g
+  }, [marks])
 
   return (
     <div className="app">
       <header className="hero">
         <h1>🎤 歌コーチ</h1>
-        <p className="tagline">録音して、本家とのズレを見える化。あなた専用の練習メニューを。</p>
+        <p className="tagline">本家のテクニックを見える化。録音して、ズレと上達ポイントを。</p>
       </header>
 
       <section className="card">
@@ -132,14 +171,77 @@ export function App() {
           ファイル／写真フォルダから選ぶ
           <input type="file" accept="audio/*,video/*" onChange={onPickReference} hidden />
         </label>
-        {refName && refProgress == null && <span className="ref-name">✓ {refName}</span>}
+        {refName && refProgress == null && analyzeProgress == null && (
+          <span className="ref-name">✓ {refName}</span>
+        )}
         {refProgress != null && (
           <div className="ref-progress">
-            🎬 動画から音声を取り込み中… {Math.round(refProgress * 100)}%
-            <span className="hint"> （音程を保つため等倍で再生します。曲の長さぶんお待ちください）</span>
+            📥 音源を読み込み中… {Math.round(refProgress * 100)}%
+            <div className="pbar"><div className="pbar-fill" style={{ width: `${Math.round(refProgress * 100)}%` }} /></div>
+          </div>
+        )}
+        {analyzeProgress != null && status === 'analyzing' && refContour == null && (
+          <div className="ref-progress">
+            🎵 曲を分析中… {Math.round(analyzeProgress * 100)}%
+            <div className="pbar"><div className="pbar-fill" style={{ width: `${Math.round(analyzeProgress * 100)}%` }} /></div>
           </div>
         )}
       </section>
+
+      {error && <div className="error">{error}</div>}
+
+      {/* 本家のテクニック */}
+      {refContour && (
+        <section className="card">
+          <h2>この曲で使われているテクニック（本家）</h2>
+          <p className="hint">本家の音程カーブから検出した、カラオケでよく使う歌い回しです。時刻を押すとそこから本家を再生します（下のグラフにも位置を表示）。</p>
+
+          {refAudioUrl && (
+            <audio
+              ref={refAudioRef}
+              className="player"
+              controls
+              src={refAudioUrl}
+              onTimeUpdate={(e) => setRefTime((e.target as HTMLAudioElement).currentTime)}
+            />
+          )}
+
+          <div className="tech-legend">
+            {(Object.keys(TECH_INFO) as TechniqueType[]).map((t) => (
+              <span className="tech-chip" key={t}>
+                <span className="tech-swatch" style={{ background: TECH_INFO[t].color }} />
+                {TECH_INFO[t].label}
+                <b className="tech-count">{grouped[t].length}</b>
+              </span>
+            ))}
+          </div>
+
+          {marks.length === 0 ? (
+            <p className="hint">はっきりしたテクニックは検出されませんでした（素直なメロディかもしれません）。</p>
+          ) : (
+            <div className="tech-groups">
+              {(Object.keys(TECH_INFO) as TechniqueType[])
+                .filter((t) => grouped[t].length > 0)
+                .map((t) => (
+                  <div className="tech-group" key={t}>
+                    <div className="tech-group-head">
+                      <span className="tech-swatch" style={{ background: TECH_INFO[t].color }} />
+                      <strong>{TECH_INFO[t].label}</strong>
+                      <span className="hint"> — {TECH_INFO[t].desc}</span>
+                    </div>
+                    <div className="tech-times">
+                      {grouped[t].map((m, i) => (
+                        <button className="tech-time" key={i} onClick={() => seekRef(m.tStart)}>
+                          ▶ {fmtTime(m.tStart)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="card">
         <h2>2. 歌を録音する</h2>
@@ -155,18 +257,18 @@ export function App() {
             </button>
           )}
           {status === 'recording' && <span className="rec-dot">録音中…</span>}
-          {status === 'analyzing' && <span className="analyzing">解析中…</span>}
+          {status === 'analyzing' && refContour != null && (
+            <span className="analyzing">
+              解析中… {analyzeProgress != null ? `${Math.round(analyzeProgress * 100)}%` : ''}
+            </span>
+          )}
         </div>
-        {userAudioUrl && (
-          <audio className="player" controls src={userAudioUrl} />
-        )}
+        {userAudioUrl && <audio className="player" controls src={userAudioUrl} />}
       </section>
-
-      {error && <div className="error">{error}</div>}
 
       <section className="card">
         <h2>3. ズレの可視化</h2>
-        <PitchChart user={userContour} ref={refContour} />
+        <PitchChart user={userContour} ref={refContour} marks={marks} playheadT={refTime} />
       </section>
 
       {comparison && advice && (
@@ -235,4 +337,11 @@ function Metric({ label, value }: { label: string; value: string }) {
       <div className="metric-label">{label}</div>
     </div>
   )
+}
+
+function fmtTime(sec: number): string {
+  if (!isFinite(sec) || sec < 0) return '0:00'
+  const m = Math.floor(sec / 60)
+  const s = Math.floor(sec % 60)
+  return `${m}:${String(s).padStart(2, '0')}`
 }
