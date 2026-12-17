@@ -103,8 +103,9 @@ export async function decodeToBuffer(
   blob: Blob,
   onProgress?: (p: number) => void
 ): Promise<AudioBuffer> {
-  // 高速パス: decodeAudioData（mp3 / m4a / wav や一部の mp4 はこれで一発）
-  try {
+  const isVideo = !!blob.type && blob.type.startsWith('video')
+
+  async function viaDecode(): Promise<AudioBuffer> {
     const arrayBuf = await blob.arrayBuffer()
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
     try {
@@ -112,9 +113,23 @@ export async function decodeToBuffer(
     } finally {
       ctx.close()
     }
+  }
+
+  // 画面録画など動画(mov/mp4)は decodeAudioData が失敗しやすい。しかも先に失敗する decode を
+  // 挟むと iOS では「タップ直後だけ許される再生」の権限が切れて <video> を再生できなくなる。
+  // そこで動画は最初から <video> 再生で取り込む（ダメなら decode にフォールバック）。
+  if (isVideo) {
+    try {
+      return await captureViaMediaElement(blob, onProgress)
+    } catch {
+      return viaDecode()
+    }
+  }
+
+  // 音声ファイルは高速パス（mp3 / m4a / wav など）
+  try {
+    return await viaDecode()
   } catch {
-    // フォールバック: 画面録画やスマホ録画などの動画(mov/mp4)は decodeAudioData が
-    // 失敗しやすい。<video>で実際に再生し、音声トラックを取り込んで AudioBuffer を作る。
     return captureViaMediaElement(blob, onProgress)
   }
 }
