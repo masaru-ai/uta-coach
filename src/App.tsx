@@ -206,7 +206,7 @@ export function App() {
       setAiState('loading')
       setAiError('')
       try {
-        const adv = await generateAiAdvice(cmp, sc, current.name)
+        const adv = await generateAiAdvice(cmp, sc, current.name, uc, refUsed, keyShift)
         setAiAdvice(adv)
         setAiState('done')
       } catch (err) {
@@ -444,6 +444,25 @@ export function App() {
           )}
 
           {summaryText && <p className="summary">{summaryText}</p>}
+
+          {aiAdvice && (
+            <div className="key-rec">
+              <div className="key-rec-main">
+                🎚 おすすめキー：
+                {aiAdvice.recommendedKeyShift === 0 ? (
+                  <strong>今のキーがちょうど良さそう</strong>
+                ) : (
+                  <strong>
+                    今より {aiAdvice.recommendedKeyShift > 0 ? '＋' : '−'}
+                    {Math.abs(aiAdvice.recommendedKeyShift)}
+                    {Math.abs(aiAdvice.recommendedKeyShift) >= 12 ? '（約1オクターブ）' : '半音'}
+                    {aiAdvice.recommendedKeyShift > 0 ? ' 上げる' : ' 下げる'}
+                  </strong>
+                )}
+              </div>
+              {aiAdvice.keyReason && <div className="key-rec-reason">{aiAdvice.keyReason}</div>}
+            </div>
+          )}
 
           <div className="metrics">
             <Metric label="平均ズレ" value={`${Math.round(comparison.meanAbsCents)} ¢`} />

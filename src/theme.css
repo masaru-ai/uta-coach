@@ -653,6 +653,29 @@ body {
   padding: 10px 12px;
 }
 
+.key-rec {
+  background: linear-gradient(135deg, rgba(255, 91, 158, 0.15), rgba(77, 163, 255, 0.15));
+  border: 1px solid #3a4068;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 12px 0;
+}
+
+.key-rec-main {
+  font-size: 15px;
+}
+
+.key-rec-main strong {
+  color: var(--accent);
+}
+
+.key-rec-reason {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 6px;
+  line-height: 1.6;
+}
+
 .settings-toggle {
   width: 100%;
   text-align: left;
