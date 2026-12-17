@@ -324,8 +324,10 @@ export function App() {
         </label>
         {refProgress != null && (
           <div className="ref-progress">
-            🎬 動画から音声を取り込み中… {Math.round(refProgress * 100)}%
-            <span className="hint"> （高速取り込み中。曲の長さの約1/3でおわります）</span>
+            📥 音源を読み込み中… {Math.round(refProgress * 100)}%
+            <div className="pbar">
+              <div className="pbar-fill" style={{ width: `${Math.round(refProgress * 100)}%` }} />
+            </div>
           </div>
         )}
         {analyzeProgress != null && (

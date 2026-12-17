@@ -119,6 +119,25 @@ export async function toContour(
   })
 }
 
+// Blob を ArrayBuffer に読み込む。FileReader の onprogress で読み取り進捗を返す。
+function readArrayBufferWithProgress(
+  blob: Blob,
+  onProgress?: (p: number) => void
+): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader()
+    fr.onprogress = (e) => {
+      if (onProgress && e.lengthComputable) onProgress(e.loaded / e.total)
+    }
+    fr.onload = () => {
+      onProgress?.(1)
+      resolve(fr.result as ArrayBuffer)
+    }
+    fr.onerror = () => reject(fr.error)
+    fr.readAsArrayBuffer(blob)
+  })
+}
+
 // 音声ファイル(Blob/File)をデコードして AudioBuffer にする
 export async function decodeToBuffer(
   blob: Blob,
@@ -126,7 +145,8 @@ export async function decodeToBuffer(
 ): Promise<AudioBuffer> {
   // 高速パス: decodeAudioData（mp3 / m4a / wav や一部の mp4 はこれで一発）
   try {
-    const arrayBuf = await blob.arrayBuffer()
+    // 読み取り(ファイル→メモリ)の進捗を出す
+    const arrayBuf = await readArrayBufferWithProgress(blob, onProgress)
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
     try {
       return await ctx.decodeAudioData(arrayBuf)
